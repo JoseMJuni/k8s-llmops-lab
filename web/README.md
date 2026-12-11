@@ -1,10 +1,13 @@
 # Learning route
 
-A local site to study this repo: pick a week, open its lessons, tick what you have learned and test yourself with quizzes. Open [`index.html`](index.html) in a browser; it needs no server and nothing to install.
+A site to study this repo: pick a week, open its lessons, tick what you have learned and test yourself with quizzes.
+
+- **Online:** https://josemjuni.github.io/k8s-llmops-lab/, published from `main` by [`.github/workflows/pages.yml`](../.github/workflows/pages.yml).
+- **Offline:** open [`index.html`](index.html) in a browser. It needs no server and nothing to install.
 
 Each week page shows the whole section of that week in the phase's `LEARNING.md`. **All resources**, in the sidebar, gathers the links of every week in one list. **Reference documents** opens the definitions, benchmark method and scripts.
 
-Progress lives in that browser's local storage. Use **Export** and **Import** to back it up or move it to another browser.
+Progress lives in that browser's local storage. Each browser and device keeps its own, and so do the online and the offline copy. Use **Export** and **Import** to back it up or move it from one to another.
 
 ## Updating the content
 
