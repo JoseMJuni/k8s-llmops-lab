@@ -1,0 +1,322 @@
+{
+  "w01-t1": [
+    {
+      "q": "What does TTFT cover when it is measured on the client side?",
+      "options": [
+        "Queueing, prefill and network, until the first token arrives",
+        "Prefill compute only, as reported by the GPU",
+        "Queueing and network, but not the prefill step",
+        "Prefill plus the average decode step of the request"
+      ],
+      "why": "The client clock starts when the request is sent and stops at the first non-empty token, so everything in between counts: waiting in the queue, processing the prompt and the network round trip.",
+      "ref": "docs/metrics.md"
+    },
+    {
+      "q": "A request takes 10.1 s end to end, its TTFT is 0.5 s and it returns 241 tokens. What is its TPOT?",
+      "options": ["40.0 ms", "41.9 ms", "39.8 ms", "42.1 ms"],
+      "why": "`(E2E − TTFT) / (output_tokens − 1)` = (10.1 − 0.5) / 240 = 40.0 ms. The first token belongs to TTFT, so it leaves both the time and the token count.",
+      "ref": "docs/metrics.md"
+    },
+    {
+      "q": "In `vllm bench serve`, how do TPOT and ITL differ?",
+      "options": [
+        "TPOT averages per request first; ITL pools every gap between tokens",
+        "TPOT pools every gap between tokens; ITL averages per request first",
+        "TPOT counts the first token; ITL leaves the first token out",
+        "TPOT is measured on the server; ITL is measured on the client"
+      ],
+      "why": "In TPOT every request weighs the same. In ITL every token gap weighs the same, so long requests weigh more and individual stalls show up in the tail.",
+      "ref": "docs/metrics.md"
+    },
+    {
+      "q": "The GPU is already saturated at concurrency 64. What do you expect at 128?",
+      "options": [
+        "Throughput stays about flat while latency keeps growing",
+        "Throughput roughly doubles while latency stays about flat",
+        "Throughput and latency both stay about flat",
+        "Throughput roughly doubles and latency doubles with it"
+      ],
+      "why": "Batching raises throughput only until compute or the KV pool is exhausted. After that, extra users just wait in the queue or share the same decode capacity.",
+      "ref": "docs/metrics.md"
+    },
+    {
+      "q": "On an idle server, the prompt grows from 500 to 8,000 tokens and the output length stays the same. What changes most?",
+      "options": [
+        "TTFT, because prefill has to process every prompt token",
+        "TPOT, because each decode step reprocesses the full prompt",
+        "ITL, because tokens are streamed in larger chunks",
+        "Neither, because the prompt is processed in a single step"
+      ],
+      "why": "Prefill work grows with prompt length. Decode reuses the KV-cache and only processes one new token per step, so TPOT rises just a little from reading a larger cache.",
+      "ref": "docs/metrics.md"
+    },
+    {
+      "q": "Mean TPOT barely moves under load, but p99 ITL jumps. What is the most likely cause?",
+      "options": [
+        "Prefills of other requests are interrupting decode steps",
+        "The model weights are being reloaded between requests",
+        "The output length of the requests has been reduced",
+        "The prefix cache is serving most of the prompts"
+      ],
+      "why": "A long prefill scheduled between decode steps stalls the running sequences for a moment. A few long gaps hide inside a per-request average but stand out in the ITL tail. Chunked prefill exists to limit this.",
+      "ref": "docs/metrics.md"
+    },
+    {
+      "q": "Why can you not compare a TPOT from LLMPerf directly with one from AIPerf?",
+      "options": [
+        "LLMPerf includes the first token in the calculation and AIPerf does not",
+        "LLMPerf reports seconds per request and AIPerf reports tokens per second",
+        "LLMPerf only supports open-loop load and AIPerf only closed-loop",
+        "LLMPerf measures on the GPU and AIPerf measures on the client"
+      ],
+      "why": "Including the first token mixes TTFT into the figure, which inflates it, most of all for short outputs. Always state which tool produced a number.",
+      "ref": "docs/metrics.md"
+    },
+    {
+      "q": "You want to see whether a queue builds up when requests keep arriving at 10 per second. Which load model do you use?",
+      "options": [
+        "Open loop, with `--request-rate 10`",
+        "Closed loop, with `--max-concurrency 10`",
+        "Closed loop, with `--max-concurrency 1`",
+        "Either one, since both send 10 requests per second"
+      ],
+      "why": "In open loop, arrivals do not depend on how fast the server answers, so a slow server accumulates a queue. In closed loop each user waits for the previous answer, which hides that effect.",
+      "ref": "docs/metrics.md"
+    }
+  ],
+  "w01-t2": [
+    {
+      "q": "Llama 3.1 8B has 32 layers, 8 KV heads and a head dimension of 128. How much KV-cache does one token take in BF16?",
+      "options": ["128 KiB", "64 KiB", "256 KiB", "512 KiB"],
+      "why": "2 (keys and values) × 32 × 8 × 128 × 2 bytes = 131,072 bytes = 128 KiB. Forgetting the first 2 gives 64 KiB. Using the 32 query heads instead of the 8 KV heads gives 512 KiB.",
+      "ref": "docs/vram-sizing.md"
+    },
+    {
+      "q": "Llama 3.1 70B has 80 layers, 64 query heads, 8 KV heads and a head dimension of 128. What does one token take with the KV-cache in BF16 and in FP8?",
+      "options": [
+        "320 KiB in BF16 and 160 KiB in FP8",
+        "160 KiB in BF16 and 80 KiB in FP8",
+        "2,560 KiB in BF16 and 1,280 KiB in FP8",
+        "320 KiB in both, since FP8 only affects the weights"
+      ],
+      "why": "2 × 80 × 8 × 128 = 163,840 elements per token. That is 320 KiB at 2 bytes and 160 KiB at 1 byte.",
+      "ref": "docs/vram-sizing.md"
+    },
+    {
+      "q": "Why does grouped-query attention cut the KV-cache of Llama 3.1 70B by 8×?",
+      "options": [
+        "Groups of 8 query heads share a single key/value head",
+        "Each key and value is stored with 8 times fewer bits",
+        "Only one in every 8 layers stores keys and values",
+        "Only the latest eighth of the context is kept in memory"
+      ],
+      "why": "There are 64 query heads but only 8 key/value heads, and the cache stores only keys and values. With full multi-head attention it would hold 64 of them.",
+      "ref": "docs/vram-sizing.md"
+    },
+    {
+      "q": "Llama 3.1 70B with weights and KV-cache in FP8, on two 80 GB H100s. About how many full 32k-token sequences fit? Usable memory is 141 GiB, weights take 65.75 GiB and one token takes 160 KiB.",
+      "options": ["15", "8", "28", "30"],
+      "why": "141 − 65.75 = 75.25 GiB are left for KV. One sequence takes 32,768 × 160 KiB = 5 GiB, so 75.25 / 5 ≈ 15. Answering 28 means forgetting to subtract the weights.",
+      "ref": "docs/vram-sizing.md"
+    },
+    {
+      "q": "At small batch sizes, why is decode limited by memory bandwidth rather than compute?",
+      "options": [
+        "Every step reads all the weights to produce one token per sequence",
+        "Every step recomputes attention over the prompt from scratch",
+        "Every step copies the KV-cache from the GPU to system memory",
+        "Every step waits for the tokenizer to process the last token"
+      ],
+      "why": "The weights must be read from HBM on each step whatever the batch size, and one token per sequence needs little arithmetic per byte read. Batching spreads the same read over more tokens.",
+      "ref": "docs/vram-sizing.md"
+    },
+    {
+      "q": "What problem does PagedAttention solve?",
+      "options": [
+        "KV memory wasted by reserving contiguous space per sequence",
+        "Weights that are too large to fit on a single GPU",
+        "Loss of quality when the KV-cache is quantized",
+        "Slow prefill when prompts are longer than the context"
+      ],
+      "why": "Earlier servers reserved a contiguous block for the maximum length of each sequence, and most of it went unused. Storing KV in small fixed-size blocks, allocated on demand, lets more sequences fit.",
+      "ref": "docs/vram-sizing.md"
+    },
+    {
+      "q": "Under load, KV-cache usage stays near 100% and preemptions climb. Which change gives the pool more capacity?",
+      "options": [
+        "Storing the KV-cache in FP8 instead of BF16",
+        "Raising `max_num_seqs` to admit more sequences",
+        "Lowering `gpu_memory_utilization` to leave headroom",
+        "Switching the load test from closed loop to open loop"
+      ],
+      "why": "Halving the bytes per token roughly doubles the tokens that fit. Raising `max_num_seqs` adds more competition for the same pool, and lowering `gpu_memory_utilization` shrinks it.",
+      "ref": "docs/vram-sizing.md"
+    },
+    {
+      "q": "Llama 3.1 8B in BF16 on a 48 GB L40S: 41.7 GiB usable, 15 GiB of weights, 128 KiB of KV per token. How many full 8k-token sequences fit in the worst case?",
+      "options": ["26", "41", "13", "53"],
+      "why": "8,192 × 128 KiB = 1 GiB per sequence, and 41.7 − 15 = 26.7 GiB are free, so 26 fit. Measured concurrency is usually higher, because few requests use their full context.",
+      "ref": "docs/vram-sizing.md"
+    }
+  ],
+  "w01-t3": [
+    {
+      "q": "Why is cost per million tokens computed at the goodput point and not at peak throughput?",
+      "options": [
+        "At peak, latency may break the SLO, so those tokens are not usable",
+        "At peak, the GPU provider charges a higher price per hour",
+        "At peak, throughput counts input tokens instead of output tokens",
+        "At peak, the benchmark tool drops the slowest requests"
+      ],
+      "why": "Peak throughput often comes with queues and slow tokens that users would not accept. The cost that matters is the cost of tokens delivered within the SLO.",
+      "ref": "docs/slos-and-cost.md"
+    },
+    {
+      "q": "One GPU costs 1.09 USD/h and delivers 1,500 output tok/s at the SLO. What is the cost per million output tokens at utilization 1.0?",
+      "options": ["0.20 USD", "0.73 USD", "0.05 USD", "2.02 USD"],
+      "why": "1,500 × 3,600 = 5.4 million tokens per hour, and 1.09 / 5.4 ≈ 0.20 USD.",
+      "ref": "docs/slos-and-cost.md"
+    },
+    {
+      "q": "Utilization over the day falls from 1.0 to 0.4. What happens to cost per million tokens?",
+      "options": [
+        "It becomes 2.5 times higher",
+        "It becomes 1.4 times higher",
+        "It becomes 1.6 times higher",
+        "It stays the same"
+      ],
+      "why": "You pay for the whole hour but produce 40% of the tokens, so the cost is divided by 0.4, which is 2.5×. This is why autoscaling matters.",
+      "ref": "docs/slos-and-cost.md"
+    },
+    {
+      "q": "Why is an SLO set at p95 or p99 rather than on the mean?",
+      "options": [
+        "The mean can look fine while many users get a slow response",
+        "The mean cannot be computed for streamed responses",
+        "The mean is always higher than p95, so it is too strict",
+        "The mean needs far more requests to be measured reliably"
+      ],
+      "why": "Latency has a long tail. A percentile states what share of requests is at least that fast, while a mean blends the slow ones with the rest.",
+      "ref": "docs/slos-and-cost.md"
+    },
+    {
+      "q": "A run on the `standard` tier gives TTFT p95 = 1.6 s, TPOT p95 = 112 ms and 0.2% errors. Does it pass?",
+      "options": [
+        "No, because TPOT p95 is over the limit",
+        "No, because TTFT p95 is over the limit",
+        "No, because the error rate is over the limit",
+        "Yes, because two of the three limits are met"
+      ],
+      "why": "The limits are TTFT p95 ≤ 2 s, TPOT p95 ≤ 100 ms and errors under 1%. All of them must hold, and 112 ms breaks the second.",
+      "ref": "docs/slos-and-cost.md"
+    },
+    {
+      "q": "A sweep gives output throughput and TPOT p95 of 900 tok/s and 45 ms at concurrency 16, 1,600 and 80 ms at 32, 2,400 and 130 ms at 64, and 2,600 and 240 ms at 128. TTFT p95 stays under 2 s and no request fails. Which is the goodput point for the `standard` tier?",
+      "options": ["Concurrency 32", "Concurrency 16", "Concurrency 64", "Concurrency 128"],
+      "why": "The limit is TPOT p95 ≤ 100 ms. Levels 16 and 32 pass, and 32 has the higher throughput.",
+      "ref": "docs/slos-and-cost.md"
+    },
+    {
+      "q": "A RAG workload uses 4,096 input and 256 output tokens per request and costs 0.50 USD per million output tokens. What is the blended cost, per million total tokens?",
+      "options": ["About 0.03 USD", "About 0.25 USD", "About 0.50 USD", "About 8.50 USD"],
+      "why": "Each request has 4,352 total tokens for 256 output tokens, 17 times as many. The same spend divided by 17 times more tokens gives 0.50 / 17 ≈ 0.03 USD. Report both figures so the comparison with API prices is fair.",
+      "ref": "docs/slos-and-cost.md"
+    },
+    {
+      "q": "The availability SLO is 99.5% of requests over 30 days and you serve 2 million requests in that window. How many can fail before the error budget runs out?",
+      "options": ["10,000", "1,000", "50,000", "100,000"],
+      "why": "The budget is 100% − 99.5% = 0.5%, and 0.5% of 2,000,000 is 10,000 requests.",
+      "ref": "docs/slos-and-cost.md"
+    }
+  ],
+  "w01-t4": [
+    {
+      "q": "Why does the sweep use `--ignore-eos` together with a fixed output length?",
+      "options": [
+        "So every request generates the same number of tokens in every run",
+        "So the server can skip prefill for prompts it has seen before",
+        "So requests that fail are left out of the latency percentiles",
+        "So the model gives higher quality answers to random prompts"
+      ],
+      "why": "If one model stops earlier than another, they do different amounts of work and their throughput and latency are no longer comparable.",
+      "ref": "docs/metrics.md"
+    },
+    {
+      "q": "Why is the first run after starting the server discarded?",
+      "options": [
+        "CUDA graph capture and cold caches distort its latency",
+        "The GPU provider does not bill the first few minutes",
+        "The server rejects requests until the cache is full",
+        "The tokenizer uses a different vocabulary at start-up"
+      ],
+      "why": "Those costs are paid once, so counting them would make the first concurrency level look worse than it is in steady state.",
+      "ref": "docs/metrics.md"
+    },
+    {
+      "q": "How does this repo define the goodput point of a sweep?",
+      "options": [
+        "The highest-throughput level that meets the tier at p95 with under 1% errors",
+        "The highest-throughput level of the sweep, whatever its latency turns out to be",
+        "The lowest-latency level of the sweep, whatever its throughput turns out to be",
+        "The level where mean latency equals the tier limit with no errors at all"
+      ],
+      "why": "It combines both conditions: the latency limits and the error rate must pass, and among the levels that pass you take the one with the most throughput.",
+      "ref": "benchmarks/README.md"
+    },
+    {
+      "q": "What does `--max-concurrency 32` do in a run?",
+      "options": [
+        "Keeps at most 32 requests in flight at the same time",
+        "Sends 32 new requests every second, whatever the load",
+        "Ends the run once 32 requests have been completed",
+        "Limits each request to a maximum of 32 output tokens"
+      ],
+      "why": "It behaves like 32 users who each send a new request when the previous one finishes. To control arrivals per second you use `--request-rate`.",
+      "ref": "docs/metrics.md"
+    },
+    {
+      "q": "After the closed-loop sweep, why confirm the chosen point with an open-loop rate?",
+      "options": [
+        "It is closer to production traffic and reveals queueing",
+        "It is the only mode that can measure output throughput",
+        "It is faster to run and needs fewer requests in total",
+        "It removes the need to repeat the run several times"
+      ],
+      "why": "Real users do not wait for each other. Random arrivals create bursts, and a point that passed with a fixed number of users may break its TTFT limit.",
+      "ref": "docs/metrics.md"
+    },
+    {
+      "q": "You want to compare BF16 with FP8. Which setup makes the comparison valid?",
+      "options": [
+        "Same workload, same benchmark tool and same tool version",
+        "Same benchmark tool, with a workload tuned for each variant",
+        "Same workload, with the newest tool available for each run",
+        "Same GPU price, with whichever tool and workload is handy"
+      ],
+      "why": "Only the thing under test should change. Tools define metrics differently, and even a version change can alter the results.",
+      "ref": "benchmarks/README.md"
+    },
+    {
+      "q": "FP8 comes out 3% faster than BF16 in a single run of each. What do you do before reporting it?",
+      "options": [
+        "Repeat the goodput point 3 times and report the median and spread",
+        "Report it as a gain, since the workload was identical in both runs",
+        "Rerun only BF16 and keep whichever result is the more favourable",
+        "Average the two runs and report a 1.5% gain to be conservative"
+      ],
+      "why": "A 3% difference can be noise between runs. The spread tells you whether the gap is larger than the variation you get by repeating the same test.",
+      "ref": "benchmarks/README.md"
+    },
+    {
+      "q": "What has to be committed with a benchmark chart?",
+      "options": [
+        "The raw JSON results it was drawn from",
+        "Only the summary table in the report",
+        "Only the server command that was used",
+        "A screenshot of the terminal output"
+      ],
+      "why": "The repo rule is that a chart without its JSON is not a result. With the raw data, the config and the environment snapshot, anyone can check or recompute the figures.",
+      "ref": "benchmarks/README.md"
+    }
+  ]
+}
