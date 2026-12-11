@@ -27,7 +27,7 @@ Each phase folder has a `LEARNING.md` with all its weeks: goals, lessons, practi
 | [`benchmarks/`](benchmarks/) | all | Configs, scripts, raw results, reports |
 | [`docs/`](docs/) | all | Metric definitions, VRAM sizing, SLOs and cost model, cross-phase references |
 | [`tools/`](tools/) | all | `vram_calc.py` |
-| [`web/`](web/) | all | Learning route: lessons, progress and quizzes in the browser |
+| [`web/`](web/) | all | Learning route: lessons, progress and quizzes in the browser, [online](https://josemjuni.github.io/k8s-llmops-lab/) |
 
 ## Quick start
 
